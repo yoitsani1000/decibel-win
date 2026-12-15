@@ -56,4 +56,5 @@ The layout copies the iPhone app: Your Library with Songs and Downloaded chips, 
 - Click the mini player to open Now Playing. The list button at the bottom right opens the queue: drag to reorder, click to jump, Shuffle next or Clear.
 - Playlists tab: New playlist, then open one and use Reorder to drag songs into place (the sort switches to Custom order). The three dots at the top of a playlist rename it, change its cover or delete it.
 - The palette button changes the accent color, and it is saved to `skin_settings.json` for the iPhone app too.
-- Media keys (play/pause, next, previous) work even when the window is in the background. Space toggles play when you aren't typing.
+- Windows media controls: the pop-up with the cover art and play, pause and skip buttons appears when you press a media key or change the volume, and the same controls work from the lock screen. Hover the Decibel icon on the taskbar to get Previous, Play or Pause and Next buttons on the preview. Space toggles play when you aren't typing.
+- The overlay shows pictures in jpg, png or webp. HEIC covers show in the app but not in the overlay.

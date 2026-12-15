@@ -248,7 +248,102 @@ function renderMini() {
   onTime();
 }
 
+/* ------------------------- Windows media integration ---------------------- */
+/* The media session feeds the Windows media overlay (the pop-up with the cover and
+   transport buttons when you press a media key or change the volume) and the lock screen.
+   The taskbar preview buttons are handled by the main process. */
+
+const sessionArt = new Map();
+let sessionToken = 0;
+
+function loadSessionArt(rel) {
+  if (sessionArt.has(rel)) {
+    return Promise.resolve(sessionArt.get(rel));
+  }
+  return new Promise((resolve) => {
+    const dataUrl = api.readDataUrl(rel);
+    if (!dataUrl) {
+      resolve(null);
+      return;
+    }
+    const img = new Image();
+    img.onload = () => {
+      let out = dataUrl;
+      try {
+        const longest = Math.max(img.naturalWidth, img.naturalHeight);
+        const scale = Math.min(1, 512 / longest);
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        out = canvas.toDataURL('image/jpeg', 0.9);
+      } catch {
+        // keep the original data URL
+      }
+      sessionArt.set(rel, out);
+      resolve(out);
+    };
+    img.onerror = () => resolve(null);
+    img.src = dataUrl;
+  });
+}
+
+function updateMediaSession() {
+  if (!('mediaSession' in navigator)) {
+    return;
+  }
+  const t = currentTrack();
+  sessionToken += 1;
+  const token = sessionToken;
+  if (!t) {
+    navigator.mediaSession.metadata = null;
+    return;
+  }
+  const base = { title: t.title, artist: t.artist, album: t.album || '' };
+  navigator.mediaSession.metadata = new MediaMetadata(base);
+  if (t.art) {
+    void loadSessionArt(t.art).then((src) => {
+      if (src && token === sessionToken && currentId() === t.id) {
+        navigator.mediaSession.metadata = new MediaMetadata({ ...base, artwork: [{ src, sizes: '512x512', type: 'image/jpeg' }] });
+      }
+    });
+  }
+}
+
+function setupMediaSession() {
+  if (!('mediaSession' in navigator)) {
+    return;
+  }
+  const handlers = {
+    play: () => audio.play().catch(() => {}),
+    pause: () => audio.pause(),
+    previoustrack: () => previous(),
+    nexttrack: () => next(false),
+    stop: () => audio.pause(),
+    seekto: (d) => {
+      if (Number.isFinite(d.seekTime)) {
+        audio.currentTime = d.seekTime;
+      }
+    },
+  };
+  for (const [action, handler] of Object.entries(handlers)) {
+    try {
+      navigator.mediaSession.setActionHandler(action, handler);
+    } catch {
+      // action not supported
+    }
+  }
+}
+
+function reportPlaybackState() {
+  if ('mediaSession' in navigator) {
+    navigator.mediaSession.playbackState = currentTrack() ? (audio.paused ? 'paused' : 'playing') : 'none';
+  }
+  api.setPlaybackState({ hasTrack: Boolean(currentTrack()), playing: !audio.paused });
+}
+
 function updatePlayButtons() {
+  reportPlaybackState();
   const mp = $('miniPlay');
   if (mp) {
     mp.innerHTML = icon(audio.paused ? 'play' : 'pause', 28);
@@ -260,8 +355,18 @@ function updatePlayButtons() {
   markPlaying();
 }
 
+let lastPositionReport = 0;
 function onTime() {
   const d = audio.duration;
+  const now = Date.now();
+  if ('mediaSession' in navigator && Number.isFinite(d) && d > 0 && now - lastPositionReport > 1000) {
+    lastPositionReport = now;
+    try {
+      navigator.mediaSession.setPositionState({ duration: d, position: Math.min(audio.currentTime, d), playbackRate: audio.playbackRate });
+    } catch {
+      // ignore invalid state
+    }
+  }
   const ratio = Number.isFinite(d) && d > 0 ? Math.min(1, audio.currentTime / d) : 0;
   const fill = $('miniFill');
   if (fill) {
@@ -282,6 +387,8 @@ function onTime() {
 function updatePlayer() {
   const t = currentTrack();
   document.title = t ? `${t.title} • ${t.artist}` : 'Decibel';
+  updateMediaSession();
+  reportPlaybackState();
   renderMini();
   if (S.npOpen) {
     if (t) {
@@ -1242,6 +1349,7 @@ api.onFocus(() => {
 
 /* ---------------------------------- Boot ---------------------------------- */
 
+setupMediaSession();
 $('searchIcon').innerHTML = icon('search', 18);
 $('searchClear').innerHTML = icon('close-circle', 18);
 loadFromDisk();

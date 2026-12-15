@@ -1,10 +1,6 @@
-const { app, BrowserWindow, dialog, globalShortcut, ipcMain, shell, Menu } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, nativeImage, shell, Menu } = require('electron');
 const fs = require('fs');
 const path = require('path');
-
-// Media keys are handled below with globalShortcut, so turn off Chromium's own handler
-// (otherwise one key press would fire twice).
-app.commandLine.appendSwitch('disable-features', 'HardwareMediaKeyHandling,MediaSessionService');
 
 const configFile = () => path.join(app.getPath('userData'), 'config.json');
 
@@ -31,6 +27,28 @@ function getDataDir() {
 }
 
 let win = null;
+let playbackState = { hasTrack: false, playing: false };
+
+const thumbIcon = (name) => nativeImage.createFromPath(path.join(__dirname, 'thumbar', `${name}.png`));
+
+/** Previous, play or pause and next buttons on the taskbar preview (hover the taskbar icon). */
+function updateThumbar() {
+  if (!win || win.isDestroyed()) {
+    return;
+  }
+  const enabled = playbackState.hasTrack;
+  const flags = enabled ? [] : ['disabled'];
+  win.setThumbarButtons([
+    { tooltip: 'Previous', icon: thumbIcon('prev'), flags, click: () => sendMedia('previous') },
+    {
+      tooltip: playbackState.playing ? 'Pause' : 'Play',
+      icon: thumbIcon(playbackState.playing ? 'pause' : 'play'),
+      flags,
+      click: () => sendMedia('toggle'),
+    },
+    { tooltip: 'Next', icon: thumbIcon('next'), flags, click: () => sendMedia('next') },
+  ]);
+}
 
 function createWindow() {
   win = new BrowserWindow({
@@ -50,6 +68,8 @@ function createWindow() {
     },
   });
   win.loadFile(path.join(__dirname, 'index.html'));
+  win.webContents.on('did-finish-load', updateThumbar);
+  win.on('show', updateThumbar);
   win.on('focus', () => win.webContents.send('window-focus'));
   win.on('closed', () => {
     win = null;
@@ -108,25 +128,15 @@ if (!gotLock) {
       win.reload();
       return true;
     });
+    ipcMain.on('playback-state', (_event, state) => {
+      playbackState = { hasTrack: Boolean(state && state.hasTrack), playing: Boolean(state && state.playing) };
+      updateThumbar();
+    });
     ipcMain.handle('open-folder', async () => {
       await shell.openPath(getDataDir());
     });
 
     createWindow();
-
-    const keys = {
-      MediaPlayPause: 'toggle',
-      MediaNextTrack: 'next',
-      MediaPreviousTrack: 'previous',
-      MediaStop: 'stop',
-    };
-    for (const [key, action] of Object.entries(keys)) {
-      try {
-        globalShortcut.register(key, () => sendMedia(action));
-      } catch {
-        // Another app may own the key. Playback still works from the window.
-      }
-    }
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) {
@@ -135,6 +145,5 @@ if (!gotLock) {
     });
   });
 
-  app.on('will-quit', () => globalShortcut.unregisterAll());
   app.on('window-all-closed', () => app.quit());
 }

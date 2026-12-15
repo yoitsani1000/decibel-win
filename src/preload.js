@@ -133,6 +133,26 @@ contextBridge.exposeInMainWorld('decibel', {
       // already gone
     }
   },
+  /** Reads a picture as a data URL so the Windows media overlay can show it. */
+  readDataUrl(rel) {
+    const types = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
+    const type = types[extOf(rel)];
+    if (!type) {
+      return null;
+    }
+    try {
+      const full = abs(rel);
+      if (fs.statSync(full).size > 20 * 1024 * 1024) {
+        return null;
+      }
+      return `data:${type};base64,${fs.readFileSync(full).toString('base64')}`;
+    } catch {
+      return null;
+    }
+  },
+  setPlaybackState(state) {
+    ipcRenderer.send('playback-state', state);
+  },
   toUrl(rel) {
     return pathToFileURL(abs(rel)).href;
   },
